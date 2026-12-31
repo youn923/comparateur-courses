@@ -1,27 +1,19 @@
-// Lance l'appli dans un vrai navigateur, avec de faux prix et un faux GitHub.
+// Lance l'appli dans un vrai navigateur, avec de faux prix.
 // npm install && npx playwright install chromium && npm test
 const { chromium } = require('playwright'), fs = require('fs'), http = require('http'), path = require('path');
 const RACINE = path.join(__dirname, '..'), FAUX = path.join(__dirname, 'faux-prix.json');
 const TYPES = { html: 'text/html', js: 'text/javascript', png: 'image/png', woff2: 'font/woff2', webmanifest: 'application/manifest+json' };
-let bons = 0; const rates = [], erreurs = [];
+let bons = 0, neuf = false; const rates = [], erreurs = [];
 const verifie = (nom, ok, vu = '') => { ok ? bons++ : rates.push(nom + (vu !== '' ? ' → ' + String(vu).slice(0, 300) : '')) };
 const etape = async (nom, f) => { try { await f() } catch (e) { rates.push(nom + ' : ' + e.message.split('\n')[0]) } };
 const serveur = http.createServer((q, r) => {
   let u = decodeURIComponent(q.url.split('?')[0]).replace(/^\/mes-prix/, ''); if (u === '/') u = '/index.html';
-  try { const b = fs.readFileSync(path.join(RACINE, path.normalize(u))); r.writeHead(200, { 'content-type': TYPES[u.split('.').pop()] || 'text/plain' }); r.end(b) } catch { r.writeHead(404); r.end() }
+  try { let b = fs.readFileSync(path.join(RACINE, path.normalize(u))); if (neuf && /index.html|app.js|sw.js/.test(u)) b = b.toString().replace('<title>Mes prix', '<title>v2').replace("'use strict';", "'use strict';window.v2=1;").replace(/prix-v\d+/, 'prix-v999'); r.writeHead(200, { 'content-type': TYPES[u.split('.').pop()] || 'text/plain' }); r.end(b) } catch { r.writeHead(404); r.end() }
 });
-const gh = { fichier: null, sha: 0, code: 'bon-code' };
 (async () => {
   await new Promise(r => serveur.listen(0, r)); const port = serveur.address().port, nav = await chromium.launch();
   async function appareil({ large = 390, plein = true, sw = 'block' } = {}) {
     const c = await nav.newContext({ viewport: { width: large, height: 844 }, locale: 'fr-FR', serviceWorkers: sw, acceptDownloads: true });
-    await c.route('https://api.github.com/**', r => {
-      const q = r.request(), rep = (s, o) => r.fulfill({ status: s, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }, contentType: 'application/json', body: JSON.stringify(o) });
-      if (q.method() === 'OPTIONS') return rep(200, {}); if (q.headers().authorization !== 'Bearer ' + gh.code) return rep(401, {});
-      if (!q.url().includes('/contents/')) return rep(200, { private: true });
-      if (q.method() === 'GET') return gh.fichier ? rep(200, { sha: '' + gh.sha, content: gh.fichier }) : rep(404, {});
-      const d = JSON.parse(q.postData()); if (gh.fichier && d.sha !== '' + gh.sha) return rep(409, {}); gh.fichier = d.content; gh.sha++; rep(200, {});
-    });
     const p = await c.newPage(); p.setDefaultTimeout(5000); p.on('pageerror', e => erreurs.push(e.message)); p.on('console', m => /Content Security/.test(m.text()) && erreurs.push(m.text()));
     await p.goto(`http://localhost:${port}/mes-prix/`); if (plein) { await p.setInputFiles('[data-imp]', FAUX); await p.waitForSelector('#v-rayon .li') }
     p.D = () => p.evaluate(() => JSON.parse(localStorage.getItem('prix-donnees'))?.donnees || {});
@@ -30,14 +22,12 @@ const gh = { fichier: null, sha: 0, code: 'bon-code' };
     p.prix = async (id, v) => { await p.click('nav [data-v=rayon]'); await p.click(`#v-rayon [data-open="${id}"]`); await p.fill('#fp', v); await p.click('#fs'); await p.w(); await p.click('#close') };
     return p;
   }
-  const relier = async p => { await p.click('#gear'); await p.fill('#ydep', 'moi/mes-prix-donnees'); await p.fill('#ytok', 'bon-code'); await p.fill('#ypw', 'motdepasse'); await p.click('#yon'); await p.waitForSelector('#ynow', { timeout: 15000 }) };
-
   await Promise.all([etape('import', async () => {
     const p = await appareil({ plein: false }); verifie('accueil vide', (await p.t('#v-rayon')).includes('Bienvenue')); if (process.env.VUES) await p.screenshot({ path: process.env.VUES + '/1.png' });
     await p.setInputFiles('[data-imp]', FAUX); await p.waitForSelector('#v-rayon .li'); let d = await p.D(); verifie('import complet', Object.keys(d).length === 4 && d['products/a'].prices.length === 3);
     await p.prix('a', '1,30'); await p.click('#gear'); verifie('compte', (await p.t('#v-reglages')).includes('3 produits, 6 prix, 1 promo'), await p.t('#v-reglages')); await p.large('réglages'); if (process.env.VUES) await p.screenshot({ path: process.env.VUES + '/2.png' });
     await p.setInputFiles('#v-reglages [data-imp]', FAUX); await p.w(); d = await p.D(); verifie("réimporter n'efface ni ne double", d['products/a'].prices.length === 4, JSON.stringify(d['products/a']));
-    const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#bsave')]); const s = JSON.parse(fs.readFileSync(await dl.path(), 'utf8')); verifie('sauvegarde', s.appli === 'mes-prix' && s.donnees['products/a'].prices.length === 4 && /^Sauvegarde_prix_/.test(dl.suggestedFilename()));
+    const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#v-reglages [data-copie]')]); const s = JSON.parse(fs.readFileSync(await dl.path(), 'utf8')); verifie('sauvegarde', s.appli === 'mes-prix' && s.donnees['products/a'].prices.length === 4 && /^Sauvegarde_prix_/.test(dl.suggestedFilename()));
     await p.setInputFiles('#v-reglages [data-imp]', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"appli":"mes-prix","donnees":{"products/z":{"name":"x","prices":[{"s":"N","p":"<b>"}]}}}') }); await p.w(); verifie('mauvais fichier refusé', !(await p.D())['products/z']);
     await p.reload(); await p.waitForSelector('#v-reglages'); verifie('gardé après fermeture', (await p.D())['products/a'].prices.length === 4);
     await p.goto(`http://localhost:${port}/mes-prix/#rayon`); await p.click('nav [data-v=rayon]'); const [x] = await Promise.all([p.waitForEvent('download'), p.click('[data-xl]')]); verifie('excel', /\.xlsx$/.test(x.suggestedFilename()) && fs.statSync(await x.path()).size > 5000);
@@ -53,20 +43,41 @@ const gh = { fichier: null, sha: 0, code: 'bon-code' };
     await p.locator('.item', { hasText: 'Bougies' }).locator('[data-lf]').click(); verifie('nom repris', await p.inputValue('#nn') === 'Bougies'); await p.fill('#fp', '2,5'); await p.click('#fs'); await p.w(); await p.click('#close');
     d = await p.D(); const [id] = Object.entries(d).find(([i, x]) => i.startsWith('products/') && x.name === 'Bougies') || []; L = await p.t('#v-liste'); verifie('fiche créée, reste dans la liste une seule fois', id && d['stock/' + id.slice(9)].extra && L.split('Bougies').length === 2 && L.includes('2,50'), L);
     await p.fill('#q', 'Sel'); await p.click('[data-libre]'); await p.w(); await p.locator('[data-lx]').click(); await p.w(); verifie('retiré', !(await p.t('#v-liste')).includes('Hors de ta base')); await p.click('#toast button'); await p.w(); verifie('annuler', (await p.t('#v-liste')).includes('Sel'));
-  }), etape('synchro', async () => {
-    const [a, b] = await Promise.all([appareil(), appareil({ plein: false })]); await relier(a); verifie('chiffré', gh.fichier && !Buffer.from(gh.fichier, 'base64').toString().includes('Pâtes')); await relier(b); verifie('deuxième appareil', Object.keys(await b.D()).length === 4);
-    // les deux ajoutent un prix sur le même produit avant de se synchroniser
-    await a.context().setOffline(true); await a.prix('a', '1,31'); await b.prix('a', '1,32'); await b.w(1500); await a.context().setOffline(false); await a.evaluate(() => synchro.lancer()); await b.evaluate(() => synchro.lancer()); await a.evaluate(() => synchro.lancer());
-    const x = (await a.D())['products/a'].prices.map(e => e.p).sort().join(), y = (await b.D())['products/a'].prices.map(e => e.p).sort().join(); verifie('aucun prix perdu', x === y && x === '1,1.2,1.31,1.32,1.5', x + ' / ' + y);
-    // un prix annulé ne revient pas
-    await a.click('nav [data-v=rayon]'); await a.click('#v-rayon [data-open=b]'); await a.fill('#fp', '7'); await a.click('#fs'); await a.w(1500); await a.evaluate(() => synchro.lancer()); await b.evaluate(() => synchro.lancer()); await a.click('#toast button'); await a.w(100); await a.evaluate(() => synchro.lancer()); await b.evaluate(() => synchro.lancer());
-    verifie('annulation partout', !(await a.D())['products/b'].prices.some(e => e.p === 7) && !(await b.D())['products/b'].prices.some(e => e.p === 7));
-    const s = gh.sha; await a.evaluate(() => synchro.lancer()); await b.evaluate(() => synchro.lancer()); verifie('ne tourne pas en boucle', gh.sha === s);
+  }), etape('saisie', async () => {
+    const p = await appareil(); await p.click('#v-rayon [data-open=a]');
+    for (const v of ['0', '-2', 'abc', '1,2,3', '12abc']) { await p.fill('#fp', v); await p.click('#fs'); await p.w(40) } verifie('prix mal tapés refusés', (await p.D())['products/a'].prices.length === 3);
+    await p.fill('#fp', '124'); verifie('prix inhabituel signalé', (await p.t('#say')).includes('inhabituel') && (await p.t('#fs')).startsWith('Oui, enregistrer 124,00'), await p.t('#say'));
+    await p.fill('#fp', '1,25'); verifie('prix normal sans alerte', await p.t('#fs') === 'Enregistrer ce prix');
+    await p.reload(); await p.w(200); verifie('brouillon gardé', await p.inputValue('#fp') === '1,25'); await p.click('#fs'); await p.w(); await p.click('#close'); await p.reload(); await p.w(200); verifie('brouillon oublié une fois enregistré', !await p.locator('#sheet').isVisible() && (await p.D())['products/a'].prices.length === 4);
+    await p.click('#v-rayon [data-open=a]'); await p.fill('#fp', '1,25'); await p.selectOption('#fo', 'drive'); await p.click('#fs'); await p.w(); const x = (await p.D())['products/a'].prices; verifie('même prix au Drive gardé à part', x.length === 5 && x[3].o === 'rayon' && x[4].o === 'drive', JSON.stringify(x)); await p.click('#close');
+    const q = async t => { await p.fill('#q', t); return p.locator('#v-rayon .li').count() }; for (const [t, n] of [['pates 500g', 1], ['yaourts', 2], ['yaort', 2], ['yaourtt', 2], ['chocolat', 0], ['test pates', 1]]) verifie('recherche ' + t, await q(t) === n, await q(t));
+  }), etape('promos', async () => {
+    const p = await appareil(); await p.click('nav [data-v=promos]'); const n = async () => Object.keys(await p.D()).filter(k => k.startsWith('promos/')).length;
+    const add = async (a, b) => { await p.click('[data-addp]'); await p.fill('#pf-n', 'Yaourt test'); await p.fill('#pf-a', a); await p.fill('#pf-b', b); await p.click('#pf .prim'); await p.w(); const o = await p.locator('#pd').isVisible(), m = o ? await p.t('#pf-o') : ''; if (o) await p.click('[data-closep]'); return m };
+    await add('0,90', '0,60'); verifie('promo ajoutée', await n() === 2); verifie('promo en double refusée', (await add('0,90', '0,60')).includes('déjà') && await n() === 2); verifie('promo plus chère refusée', (await add('0,90', '1,20')).includes('moins chère') && await n() === 2);
+  }), etape('double dans la liste', async () => {
+    const p = await appareil(); await p.click('#v-rayon [data-open=b]'); await p.click('[data-lk=c]'); await p.w(); await p.click('#close'); await p.click('nav [data-v=liste]'); await p.fill('#q', 'yaourt'); for (const i of ['b', 'c']) await p.click(`#v-liste [data-list=${i}]`); await p.fill('#q', ''); await p.w();
+    verifie('double signalé', (await p.t('#v-liste')).includes('comptés deux fois')); await p.click('#v-liste [data-list=c]'); await p.w(); verifie('un seul gardé', !(await p.t('#v-liste')).includes('comptés deux fois') && await p.locator('.item').count() === 1);
+  }), etape('protection', async () => {
+    const p = await appareil(); verifie('import = une copie existe, pas de rappel', !(await p.t('#v-rayon')).includes('Protège'));
+    await p.evaluate(() => localStorage.setItem('prix-copie', '2020-01-01')); await p.reload(); await p.w(200); verifie('rappel expliqué', (await p.t('#v-rayon')).includes('Ta dernière copie date du 01/01/2020')); if (process.env.VUES) await p.screenshot({ path: process.env.VUES + '/4.png' });
+    await p.click('[data-tard]'); await p.w(); verifie('rappel reporté', !(await p.t('#v-rayon')).includes('Protège')); await p.evaluate(() => localStorage.removeItem('prix-rappel')); await p.reload(); await p.w(200); const [d] = await Promise.all([p.waitForEvent('download'), p.click('[data-copie]')]); await p.w(); verifie('copie depuis le rappel', !!d && !(await p.t('#v-rayon')).includes('Protège'));
+    await p.evaluate(() => { localStorage.removeItem('prix-copie'); window.f_ = fichiers.save; fichiers.save = async () => { throw new DOMException('x', 'AbortError') } }); await p.click('nav [data-v=maison]'); await p.click('nav [data-v=rayon]'); await p.click('[data-copie]'); await p.w(); verifie('copie annulée : pas comptée', !await p.evaluate(() => localStorage.getItem('prix-copie')) && (await p.t('#toast')).includes('pas été créée')); await p.evaluate(() => { fichiers.save = f_; localStorage.setItem('prix-copie', '2099-01-01') });
+    await p.evaluate(() => localStorage.setItem('prix-donnees', '{abîmé')); await p.reload(); await p.w(200); verifie('données abîmées expliquées', (await p.t('#abime')).includes('Rien n\'a été effacé') && await p.evaluate(() => Object.keys(localStorage).some(k => k.startsWith('prix-abime-') && localStorage[k] === '{abîmé'))); if (process.env.VUES) await p.screenshot({ path: process.env.VUES + '/5.png' });
+    await p.reload(); await p.w(200); verifie('toujours proposé à la réouverture', await p.locator('#abime').isVisible()); await p.click('#ab-s'); await p.w(); verifie('copie automatique reprise', (await p.D())['products/a'].prices.length === 3 && !await p.locator('#abime').isVisible());
+    await p.click('#v-rayon [data-open=a]'); await p.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException('x', 'QuotaExceededError') } }); await p.fill('#fp', '1,27'); await p.click('#fs'); await p.w(); verifie('mémoire pleine : rien d\'affiché à tort', !(await p.t('#i1')).includes('1,27') && await p.inputValue('#fp') === '1,27' && (await p.t('#toast')).includes('mémoire'), await p.t('#i1'));
+  }), etape('fichier piégé', async () => {
+    const p = await appareil({ plein: false }), x = '<img src=x onerror="window.xss=1">', imp = o => p.setInputFiles('#v-rayon [data-imp]', { name: 'a.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ appli: 'mes-prix', temps: {}, donnees: o })) });
+    await imp({ 'products/a': { name: 'a', habit: x, prices: [] } }); await p.w(); verifie('type inattendu refusé', !Object.keys(await p.D()).length);
+    await imp({ 'products/a': { name: x, cat: x, note: x, old: [x], habit: 1, lien: 'b', prices: [{ s: 'N', p: 1, d: '2030-01-01' }] }, 'products/b': { name: x + 'b', lien: 'a', prices: [{ s: 'C', p: 1 }] }, 'promos/o': { pid: 'a', name: x, note: x, s: 'N', k: 'prix', a: 2, b: 1, d: null }, 'libre/l': { name: x, qty: 1, on: true }, 'stock/a': { left: 'rien' } }); await p.waitForSelector('#v-rayon .li');
+    for (const v of ['maison', 'liste', 'promos', 'rayon']) { await p.click(`nav [data-v=${v}]`); await p.w(30) } await p.locator('#v-rayon [data-open]').first().click(); await p.w(150); verifie('aucun code exécuté', !await p.evaluate(() => window.xss)); verifie('aucune balise créée', await p.locator('main img, dialog img').count() === 0);
   }), etape('largeurs', async () => {
-    for (const l of [360, 1366]) { const p = await appareil({ large: l }); for (const v of ['rayon', 'maison', 'liste', 'promos']) { await p.click(`nav [data-v=${v}]`); await p.large(v + ' ' + l) } for (const v of ['hausses', 'completer']) { await p.click('nav [data-v=rayon]'); await p.click(`[data-go=${v}]`); await p.large(v + ' ' + l) } }
+    for (const l of [320, 360, 1366]) { const p = await appareil({ large: l }); for (const v of ['rayon', 'maison', 'liste', 'promos']) { await p.click(`nav [data-v=${v}]`); await p.large(v + ' ' + l) } for (const v of ['hausses', 'completer']) { await p.click('nav [data-v=rayon]'); await p.click(`[data-go=${v}]`); await p.large(v + ' ' + l) } }
   })]);
   await etape('sans internet', async () => {
-    const p = await appareil({ sw: 'allow' }); await p.evaluate(() => navigator.serviceWorker.ready); await p.w(800); serveur.close(); serveur.closeAllConnections(); await p.reload(); await p.waitForSelector('#v-rayon .li'); verifie('marche sans réseau', (await p.t('#v-rayon')).includes('Pâtes test'));
+    const p = await appareil({ sw: 'allow' }); await p.evaluate(() => navigator.serviceWorker.ready); await p.w(800);
+    neuf = true; await p.reload(); await p.w(1200); await p.reload(); await p.w(300); verifie('mise à jour complète, prix gardés', await p.title() === 'v2' && await p.evaluate(() => !!window.v2) && (await p.t('#v-rayon')).includes('Pâtes test'));
+    serveur.close(); serveur.closeAllConnections(); await p.reload(); await p.waitForSelector('#v-rayon .li'); verifie('marche sans réseau', (await p.t('#v-rayon')).includes('Pâtes test'));
     const [x] = await Promise.all([p.waitForEvent('download'), p.click('[data-xl]')]); verifie('excel sans réseau', !!x);
   });
   verifie('aucune erreur', !erreurs.length, erreurs.join(' | ')); await nav.close();

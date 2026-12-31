@@ -1,6 +1,6 @@
 # Mes prix
 
-Application de courses pour comparer Netto et Carrefour, utilisée surtout sur téléphone (icône sur l'écran d'accueil). Elle ne dépend d'aucun service, sauf GitHub Pages pour l'adresse. **Tout ce qui arrive sur `main` est publié tout seul.**
+Application de courses pour comparer Netto et Carrefour, utilisée sur un seul téléphone (icône sur l'écran d'accueil), sans synchronisation : l'utilisateur n'en veut pas. Elle ne dépend d'aucun service, sauf GitHub Pages pour l'adresse. **Tout ce qui arrive sur `main` est publié tout seul.**
 
 ## Façon de travailler
 - Réponds en français, simplement et brièvement. Attends l'accord de l'utilisateur avant toute modification importante.
@@ -8,7 +8,7 @@ Application de courses pour comparer Netto et Carrefour, utilisée surtout sur t
 
 ## Interdits
 - **Ce dépôt est public.** Jamais de vrais prix, sauvegardes, adresses, codes d'accès ou mots de passe, ni dans le code, ni dans les tests, ni dans les messages de commit. Les tests utilisent `tests/faux-prix.json`.
-- Ne change pas les clés `prix-donnees`, `prix-synchro`, `prix-copie` du stockage local, ni le format des fiches, sans migration testée.
+- Ne change pas les clés `prix-donnees`, `prix-copie`, `prix-secours` du stockage local, ni le format des fiches, sans migration testée.
 - Ne demande jamais à l'utilisateur son code GitHub ou son mot de passe.
 
 ## Règles décidées avec l'utilisateur
@@ -18,13 +18,14 @@ Application de courses pour comparer Netto et Carrefour, utilisée surtout sur t
 - Les prix du Drive sont à part et ne comptent jamais dans la comparaison.
 - Un prix ou un produit incertain est « À vérifier ». Ne jamais inventer un prix.
 - Les équivalents entre magasins sont reliés seulement par l'utilisateur.
+- Un prix très loin du dernier connu (plus de 3 fois) demande une confirmation.
 - La liste accepte un article absent de la base, sans prix ni fiche.
 
 ## Fichiers
 Pas de framework ni d'étape de construction.
-- `index.html` : styles, écrans, règles de calcul.
-- `stockage.js` : enregistrement dans l'appareil, sauvegarde, import, fusion entre appareils (la fiche la plus récente gagne, complétée des prix de l'autre).
-- `synchro.js` : synchronisation facultative et chiffrée, dans un dépôt GitHub privé.
+- `index.html` : styles et structure. La règle CSP interdit tout script dans la page : le code va dans `app.js`.
+- `app.js` : écrans et règles de calcul.
+- `stockage.js` : enregistrement dans l'appareil, copie, import (la fiche la plus récente gagne, complétée des prix de l'autre), copie automatique du jour, données abîmées.
 - `sw.js` : fonctionnement sans internet. **Augmente le numéro de `C` à chaque publication.**
 
 ## Données
