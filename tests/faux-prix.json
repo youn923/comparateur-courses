@@ -1,0 +1,5 @@
+{"appli":"mes-prix","version":1,"temps":{"products/a":1000,"products/b":1000,"products/c":1000,"promos/o":1000},"donnees":{
+"products/a":{"name":"Pâtes test 500 g","cat":"Salé","habit":2,"prices":[{"s":"N","p":1,"d":"2030-01-02","q":0.5,"u":"kg","o":"ticket"},{"s":"N","p":1.2,"d":"2030-03-02","q":0.5,"u":"kg","o":"ticket"},{"s":"C","p":1.5,"d":null,"q":0.5,"u":"kg"}]},
+"products/b":{"name":"Yaourt test","cat":"Frais","habit":1,"prices":[{"s":"N","p":0.9,"d":"2030-03-02","q":null,"u":null}]},
+"products/c":{"name":"Yaourt test Carrefour 500 g","cat":"Frais","prices":[{"s":"C","p":1.1,"d":null,"q":0.5,"u":"kg"}]},
+"promos/o":{"pid":"a","name":"Pâtes test 500 g","s":"N","k":"prix","a":1.2,"b":0.8,"n":null,"d":"2030-03-02"}}}
