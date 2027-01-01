@@ -1,6 +1,6 @@
 # Mes prix
 
-Application de courses pour comparer Netto et Carrefour, utilisée sur un seul téléphone (icône sur l'écran d'accueil), sans synchronisation : l'utilisateur n'en veut pas. Elle ne dépend d'aucun service, sauf GitHub Pages pour l'adresse. **Tout ce qui arrive sur `main` est publié tout seul.**
+Application de courses, surtout à Netto, avec les prix de Carrefour à côté, utilisée sur un seul téléphone (icône sur l'écran d'accueil), sans synchronisation : l'utilisateur n'en veut pas. Elle ne dépend d'aucun service, sauf GitHub Pages pour l'adresse. **Tout ce qui arrive sur `main` est publié tout seul.**
 
 ## Façon de travailler
 - Réponds en français, simplement et brièvement. Attends l'accord de l'utilisateur avant toute modification importante.
@@ -19,7 +19,17 @@ Application de courses pour comparer Netto et Carrefour, utilisée sur un seul t
 - Un prix ou un produit incertain est « À vérifier ». Ne jamais inventer un prix.
 - Les équivalents entre magasins sont reliés seulement par l'utilisateur.
 - Un prix très loin du dernier connu (plus de 3 fois) demande une confirmation.
-- La liste accepte un article absent de la base, sans prix ni fiche.
+- Onglet « Articles » : un bouton « + » met l'article dans la liste, « ✓ » le retire. On ne demande jamais ce qu'il reste à la maison (« Chez moi », « Rien / Peu / Assez » retirés à sa demande).
+- Apparence : « Ardoise », gris foncé un peu bleuté, sans fond blanc, choisie par l'utilisateur. Jamais noir et orange (c'est celle de « Mon budget »). Le ton dit le magasin : gris clair à Netto, presque noir à Carrefour (`data-mag`), neutre quand un écran mélange les deux. Une petite touche de couleur aide à reconnaître le magasin : pastille et trait jaunes pour Netto, bleus pour Carrefour. Articles en rayon avec étiquettes de prix, liste en ticket de caisse.
+- Pas de barre de menu en bas : un bouton rond « Menu » montre les quatre écrans puis se referme, et un bouton à côté ouvre directement la liste. Dans la liste, le total prend sa place et « + Articles » ramène aux articles. Son chiffre est le nombre d'articles qui restent à prendre. Les deux s'effacent quand on descend et reviennent quand on remonte.
+- « Comparer » montre toujours les deux prix côte à côte, le moins cher sur fond plein. Sans format connu, l'appli dit que ce n'est pas comparable.
+- L'utilisateur fait presque toutes ses courses à Netto et ne peut pas faire deux magasins. L'appli s'ouvre donc sur Netto. Carrefour reste choisi 3 heures après le dernier geste, pour ne pas changer de magasin en pleines courses. Ne jamais proposer de répartir la liste entre les deux, ni réclamer des prix de Carrefour : « À compléter » et « À revérifier » ne comptent que Netto.
+- Dans la liste, en haut : les articles de la liste qui ont augmenté dans le magasin choisi. La comparaison « Netto ou Carrefour ? » est une ligne fermée sous la liste. Ouverte, elle ne doit jamais paraître plus sûre qu'elle ne l'est : elle ne tranche pas si moins de la moitié des articles est comparée, ou si l'écart est de moins de 0,50 € ou de 2 %. Elle dit quels articles ne sont pas comparés et combien ont un prix de plus de 2 mois ou sans date.
+- En bas de la liste, un seul gros total : ce qu'il y a à payer dans le magasin choisi.
+- Rien ne doit être à moitié caché sous les boutons du bas. « Ajouter un prix » est dans le menu.
+- Pour revenir à une ancienne version et récupérer les prix : voir `AIDE.md`.
+- Le magasin est toujours visible : « Articles » montre seulement ceux du magasin choisi, avec leur prix. Dans la liste, un article connu seulement dans l'autre magasin est à part et n'entre pas dans le total du magasin choisi.
+- La liste accepte un article absent de la base, sans prix ni fiche. À « Terminer », l'appli demande le prix de ceux qui sont dans le chariot : avec un prix, la fiche est créée ; laissé vide, l'article est seulement rangé.
 
 ## Fichiers
 Pas de framework ni d'étape de construction.
@@ -30,4 +40,4 @@ Pas de framework ni d'étape de construction.
 
 ## Données
 - `products/<id>` : `name`, `old` anciens noms, `cat` rayon, `note`, `habit` quantité habituelle, `lien` équivalent, `off` plus acheté, `annule` prix annulés, `prices` : `s` magasin (`N` ou `C`), `p` prix, `d` date, `q` et `u` format en kg, L, pièce ou m, `o` origine (`rayon`, `ticket`, `drive`), `v` à vérifier.
-- `promos/<id>`, `stock/<id>` (reste à la maison et liste), `libre/<id>` (articles hors base).
+- `promos/<id>`, `stock/<id>` (liste : `extra` dans la liste, `qty`, `done` ; `left` à `rien` ou `peu` vient d'une ancienne version et compte encore comme « dans la liste »), `libre/<id>` (articles hors base).
