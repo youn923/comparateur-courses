@@ -1,6 +1,7 @@
 // Lance l'appli dans un vrai navigateur, avec de faux prix.
 // npm install && npx playwright install chromium && npm test
-const { chromium } = require('playwright'), fs = require('fs'), http = require('http'), path = require('path');
+// MOTEUR=webkit npm test : le même contrôle avec le moteur le plus proche de Safari
+const moteur = require('playwright')[process.env.MOTEUR || 'chromium'], fs = require('fs'), http = require('http'), path = require('path');
 const RACINE = path.join(__dirname, '..'), FAUX = path.join(__dirname, 'faux-prix.json');
 const TYPES = { html: 'text/html', js: 'text/javascript', png: 'image/png', woff2: 'font/woff2', webmanifest: 'application/manifest+json' };
 let bons = 0, neuf = false; const rates = [], erreurs = [];
@@ -11,11 +12,12 @@ const serveur = http.createServer((q, r) => {
   try { let b = fs.readFileSync(path.join(RACINE, path.normalize(u))); if (neuf && /index.html|app.js|sw.js/.test(u)) b = b.toString().replace('<title>Mes prix', '<title>v2').replace("'use strict';", "'use strict';window.v2=1;").replace(/prix-v\d+/, 'prix-v999'); r.writeHead(200, { 'content-type': TYPES[u.split('.').pop()] || 'text/plain' }); r.end(b) } catch { r.writeHead(404); r.end() }
 });
 (async () => {
-  await new Promise(r => serveur.listen(0, r)); const port = serveur.address().port, nav = await chromium.launch();
-  async function appareil({ large = 390, plein = true, sw = 'block' } = {}) {
-    const c = await nav.newContext({ viewport: { width: large, height: 844 }, locale: 'fr-FR', serviceWorkers: sw, acceptDownloads: true });
+  await new Promise(r => serveur.listen(0, r)); const port = serveur.address().port, nav = await moteur.launch();
+  async function appareil({ large = 390, plein = true, sw = 'block', heure, donnees } = {}) {
+    const c = await nav.newContext({ viewport: { width: large, height: 844 }, locale: 'fr-FR', timezoneId: 'Europe/Paris', serviceWorkers: sw, acceptDownloads: true });
     const p = await c.newPage(); p.setDefaultTimeout(5000); p.on('pageerror', e => erreurs.push(e.message)); p.on('console', m => /Content Security/.test(m.text()) && erreurs.push(m.text()));
-    await p.goto(`http://localhost:${port}/mes-prix/`); if (plein) { await p.setInputFiles('[data-imp]', FAUX); await p.waitForSelector('#v-rayon .li') }
+    if (heure) await p.clock.install({ time: new Date(heure) });
+    await p.goto(`http://localhost:${port}/mes-prix/`); if (plein) { await p.setInputFiles('[data-imp]', donnees ? { name: 'a.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ appli: 'mes-prix', temps: {}, donnees })) } : FAUX); await p.waitForSelector('#v-rayon .li') }
     p.D = () => p.evaluate(() => JSON.parse(localStorage.getItem('prix-donnees'))?.donnees || {});
     p.t = s => p.locator(s).innerText(); p.w = (n = 80) => p.waitForTimeout(n);
     p.large = async nom => verifie('largeur ' + nom, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -71,6 +73,36 @@ const serveur = http.createServer((q, r) => {
     await imp({ 'products/a': { name: 'a', habit: x, prices: [] } }); await p.w(); verifie('type inattendu refusé', !Object.keys(await p.D()).length);
     await imp({ 'products/a': { name: x, cat: x, note: x, old: [x], habit: 1, lien: 'b', prices: [{ s: 'N', p: 1, d: '2030-01-01' }] }, 'products/b': { name: x + 'b', lien: 'a', prices: [{ s: 'C', p: 1 }] }, 'promos/o': { pid: 'a', name: x, note: x, s: 'N', k: 'prix', a: 2, b: 1, d: null }, 'libre/l': { name: x, qty: 1, on: true }, 'stock/a': { left: 'rien' } }); await p.waitForSelector('#v-rayon .li');
     for (const v of ['maison', 'liste', 'promos', 'rayon']) { await p.click(`nav [data-v=${v}]`); await p.w(30) } await p.locator('#v-rayon [data-open]').first().click(); await p.w(150); verifie('aucun code exécuté', !await p.evaluate(() => window.xss)); verifie('aucune balise créée', await p.locator('main img, dialog img').count() === 0);
+  }), etape('prix et format illisibles', async () => {
+    const p = await appareil(), lisible = () => p.evaluate(() => { try { stockage.lire(stockage.exporter()); return true } catch (e) { return false } }), n = async () => (await p.D())['products/b'].prices; await p.click('#v-rayon [data-open=b]');
+    for (const v of ['0,004', '2€5', '1 24']) { await p.fill('#fp', v); await p.click('#fs'); await p.w() } verifie('moins d\'un centime ou mal tapé : refusé', (await n()).length === 1, JSON.stringify(await n()));
+    for (const v of ['6x125', 'abc', '0,0001']) { await p.fill('#fp', '1,10'); if (!await p.locator('#fq').isVisible()) await p.locator('#f summary').click(); await p.fill('#fq', v); await p.click('#fs'); await p.w() } verifie('format illisible : prévenu, rien de perdu', (await n()).length === 1 && await p.inputValue('#fp') === '1,10' && (await p.t('#say')).includes('Format'), JSON.stringify(await n()));
+    await p.fill('#fq', '1,234567'); await p.selectOption('#fu', 'kg'); await p.fill('#fp', '1,10 €'); await p.click('#fs'); await p.w(); verifie('format précis accepté', (await n()).at(-1).q === 1.234567 && (await n()).at(-1).p === 1.1, JSON.stringify(await n())); verifie('la copie reste relisible', await lisible());
+  }), etape('changer de magasin pendant la saisie', async () => {
+    const p = await appareil(); await p.fill('#q', 'Riz neuf'); await p.click('[data-new]'); await p.fill('#fp', '2'); await p.fill('#fq', '750'); await p.selectOption('#fu', 'ml'); await p.click('[data-ss=C]'); verifie('format gardé', await p.inputValue('#fq') === '750' && await p.inputValue('#fu') === 'ml', await p.inputValue('#fq'));
+    await p.reload(); await p.w(200); verifie('brouillon : bon magasin', await p.inputValue('#fp') === '2' && await p.getAttribute('[data-ss=C]', 'aria-pressed') === 'true'); await p.click('#close');
+    await p.fill('#q', ''); await p.click('#v-rayon [data-open=a]'); await p.click('#ed summary'); await p.fill('#et', 'ma note'); await p.click('[data-ss=C]'); verifie('note en cours gardée', await p.inputValue('#et') === 'ma note'); verifie('format connu repris', await p.inputValue('#fq') === '500');
+  }), etape('apostrophe et virgule', async () => {
+    const p = await appareil({ donnees: { 'products/a': { name: "Huile d'olive 1,5 L", habit: 1, prices: [{ s: 'N', p: 9, d: '2026-01-01' }] } } });
+    for (const t of ["d'olive", 'd\u2019olive', '1,5', '1.5', '1.5L']) { await p.fill('#q', t); verifie('recherche ' + t, await p.locator('#v-rayon .li').count() === 1) }
+    await p.fill('#q', 'Huile d\u2019olive 1.5L'); await p.click('[data-new]'); verifie('même nom = pas de deuxième fiche', await p.locator('#fs').isDisabled());
+  }), etape('origine changée', async () => {
+    const p = await appareil(); await p.click('#v-rayon [data-open=b]'); for (const o of ['rayon', 'drive']) { await p.fill('#fp', '1,05'); await p.selectOption('#fo', o); await p.click('#fs'); await p.w() }
+    await p.locator('#i2 summary', { hasText: 'Historique' }).click(); const ligne = p.locator('.h select[data-o="1"]'); await ligne.selectOption('drive'); await p.w(); const x = (await p.D())['products/b'].prices; verifie('pas de doublon par l\'origine', x.filter(e => e.o === 'drive').length === 1 && x.length === 3 && await ligne.inputValue() === 'rayon', JSON.stringify(x));
+    await ligne.selectOption('ticket'); await p.w(); verifie('origine modifiable', (await p.D())['products/b'].prices[1].o === 'ticket');
+  }), etape('hausse déjà vue puis revenue', async () => {
+    const p = await appareil({ donnees: { 'products/a': { name: 'Lait test', habit: 1, vu: { N: 1.5 }, prices: [{ s: 'N', p: 1, d: '2026-01-01' }, { s: 'N', p: 1.5, d: '2026-02-01' }] } } }), n = () => p.t('[data-go=hausses] b'); verifie('déjà vue', await n() === '0');
+    await p.prix('a', '1,20'); verifie('baisse', await n() === '0'); await p.prix('a', '1,50'); verifie('nouvelle hausse comptée', await n() === '1', await n());
+  }), etape('annuler garde « vu »', async () => {
+    const p = await appareil({ donnees: { 'products/a': { name: 'Lait test', habit: 1, vu: { N: 1.5 }, prices: [{ s: 'N', p: 1, d: '2026-01-01' }, { s: 'N', p: 1.5, d: '2026-02-01' }] } } }); await p.click('#v-rayon [data-open=a]'); await p.fill('#fp', '1,20'); await p.click('#fs'); await p.w(); await p.click('#toast button'); await p.w(); const a = (await p.D())['products/a']; verifie('annulé comme avant', a.prices.length === 2 && a.vu.N === 1.5, JSON.stringify(a));
+  }), etape('mémoire pleine, produit neuf', async () => {
+    const p = await appareil(); await p.fill('#q', 'Produit neuf'); await p.click('[data-new]'); await p.evaluate(() => { window.s_ = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new DOMException('x', 'QuotaExceededError') } }); await p.fill('#fp', '3'); await p.fill('#fq', '200'); await p.click('#fs'); await p.w(150);
+    verifie('saisie gardée et expliquée', await p.locator('#nn').count() === 1 && await p.inputValue('#nn') === 'Produit neuf' && await p.inputValue('#fp') === '3' && await p.inputValue('#fq') === '200' && (await p.t('#toast')).includes('mémoire')); await p.evaluate(() => { Storage.prototype.setItem = s_ }); await p.click('#fs'); await p.w(); verifie('enregistré au deuxième essai', Object.values(await p.D()).some(x => x.name === 'Produit neuf' && x.prices.length === 1));
+  }), etape('minuit', async () => {
+    const p = await appareil({ heure: '2026-12-31T23:58:00+01:00' }); await p.click('#v-rayon [data-open=b]'); verifie('31 décembre', await p.inputValue('#fd') === '2026-12-31'); await p.clock.fastForward(300000); await p.fill('#fp', '1'); verifie('date affichée après minuit', await p.inputValue('#fd') === '2027-01-01', await p.inputValue('#fd')); await p.click('#fs'); await p.clock.runFor(100); verifie('date enregistrée après minuit', (await p.D())['products/b'].prices.at(-1).d === '2027-01-01');
+    const q = await appareil({ heure: '2026-09-01T00:30:00+02:00', donnees: { 'products/a': { name: 'Lait test', habit: 1, prices: [{ s: 'N', p: 1, d: '2026-07-02' }] } } }); await q.click('[data-go=hausses]'); verifie('61 jours à minuit et demi', (await q.t('#v-hausses')).includes('À revérifier'));
+  }), etape('bouton Terminer entier', async () => {
+    const p = await appareil({ large: 320, donnees: { 'products/a': { name: 'Lait test', habit: 1, prices: [{ s: 'N', p: 234.56, d: '2026-01-01' }] }, 'stock/a': { left: 'rien', qty: 50, done: true }, 'libre/x': { name: 'Sel', qty: 1, on: true } } }); await p.click('nav [data-v=liste]'); await p.w(); verifie('bouton Terminer non coupé', await p.evaluate(() => { const b = document.querySelector('[data-end]'); return b.scrollWidth <= b.clientWidth + 1 }));
   }), etape('largeurs', async () => {
     for (const l of [320, 360, 1366]) { const p = await appareil({ large: l }); for (const v of ['rayon', 'maison', 'liste', 'promos']) { await p.click(`nav [data-v=${v}]`); await p.large(v + ' ' + l) } for (const v of ['hausses', 'completer']) { await p.click('nav [data-v=rayon]'); await p.click(`[data-go=${v}]`); await p.large(v + ' ' + l) } }
   })]);

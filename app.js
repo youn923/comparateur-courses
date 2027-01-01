@@ -4,14 +4,14 @@ const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=
 const ST={N:'Netto',C:'Carrefour'},ot=s=>s==='N'?'C':'N';
 const UN={g:['kg',.001],kg:['kg',1],ml:['L',.001],L:['L',1],pièce:['pièce',1],m:['m',1]};
 const eur=x=>x.toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2})+' €';
-const num=t=>{const c=String(t).replace(/\s|€/g,'').replace(',','.');if(!/^(\d{1,4}(\.\d{0,4})?|\.\d{1,4})$/.test(c))return null;const x=parseFloat(c);return x>0?x:null};
-const today=()=>{const d=new Date;return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const num=(t,n=4)=>{const c=String(t).trim().replace(/\s*€$/,'').replace(/^(\d)\s(?=\d{3}(?!\d))/,'$1').replace(',','.');if(!RegExp(`^(\\d{1,${n}}(\\.\\d{0,${n}})?|\\.\\d{1,${n}})$`).test(c))return null;const x=parseFloat(c);return x>0?x:null};
+const today=(n=0)=>{const d=new Date;d.setDate(d.getDate()+n);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const day=d=>d?String(d).split('-').reverse().join('/'):'date inconnue';
 const nice=s=>String(s).replace(/ \(Carrefour\)| Netto(?=[ ,]|$)| Carrefour(?= )/g,'').replace(' — ',', ');
-const norm=s=>String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/œ/g,'oe');
+const norm=s=>String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/œ/g,'oe').replace(/[\u2018\u2019]/g,"'");
 const CATS=['Frais','Surgelé','Salé','Sucré et boissons','Sauces et condiments','Maison et hygiène'];
-// « 125g » = « 125 g »
-const cl=s=>norm(s).replace(/(\d)\s*(kg|g|ml|cl|l|m|x)(?![a-z])/g,'$1 $2').replace(/\s+/g,' ').trim();
+// « 125g » = « 125 g », « 1.5 » = « 1,5 »
+const cl=s=>norm(s).replace(/(\d)\.(?=\d)/g,'$1,').replace(/(\d)\s*(kg|g|ml|cl|l|m|x)(?![a-z])/g,'$1 $2').replace(/\s+/g,' ').trim();
 const sing=w=>w.length>3?w.replace(/[sx]$/,''):w;
 // une seule faute de frappe : lettre en trop, oubliée, changée ou inversée
 const proche=(a,b)=>{if(a===b)return true;if(Math.abs(a.length-b.length)>1)return false;let i=0;while(i<a.length&&a[i]===b[i])i++;return a.slice(i+1)===b.slice(i)||a.slice(i)===b.slice(i+1)||a.slice(i+1)===b.slice(i+1)||a[i]===b[i+1]&&a[i+1]===b[i]&&a.slice(i+2)===b.slice(i+2)};
@@ -98,7 +98,7 @@ const rises=()=>all().filter(p=>!p.off).flatMap(p=>['N','C'].map(s=>{const u=ris
 const noFmt=p=>['N','C'].find(s=>{const e=cur(p,s);return e&&!e.q});
 const unsure=p=>['N','C'].find(s=>cur(p,s)?.v);
 const first=a=>[...a].sort((x,y)=>(y.habit?1:0)-(x.habit?1:0));
-function hausses(){const a=rises(),n=a.filter(x=>!x.seen),v=a.filter(x=>x.seen),lim=new Date(Date.now()-60*864e5).toISOString().slice(0,10);
+function hausses(){const a=rises(),n=a.filter(x=>!x.seen),v=a.filter(x=>x.seen),lim=today(-60);
  const li=x=>`<div class="li"><button class="n" data-open="${esc(x.p.id)}" data-st="${x.s}">${esc(nice(x.p.name))}<small>${ST[x.s]}, ${esc(x.l.d?'vu le '+day(x.l.d):'date inconnue')}</small><small class="warn">${eur(x.o.p)} → ${eur(x.l.p)}, +${pct(x.c)}</small></button><button class="soft" data-vu="${x.s}" data-id="${esc(x.p.id)}">${x.seen?'Non vu':'Vu'}</button></div>`;
  const old=first(all().filter(p=>!p.off)).flatMap(p=>['N','C'].map(s=>({p,s,e:ok(cur(p,s))})).filter(x=>x.e&&(!x.e.d||x.e.d<lim))),sh=more?old:old.slice(0,8);
  return box('Prix en hausse',n.map(li).join('')||'<p>Aucune nouvelle hausse.</p>')+(v.length?box('Déjà vues',v.map(li).join('')):'')
@@ -220,15 +220,16 @@ function info(){const p=P.get(open);if(!p||!$('i1'))return;const w=win(p),n=re(p
  ${mt?box('Équivalent relié',`<div class="li">${nr(mt)}<button class="soft" data-unlk="${k}">Délier</button></div>`):cd.length?box('Équivalent à '+ST[lacks(p)]+' ? À toi de valider',cd.map(x=>`<div class="li">${nr(x)}<button class="soft" data-lk="${esc(x.id)}">Relier</button></div>`).join('')):''}
  ${pr?box('Promos',pr):''}${sm.length?box('Produits proches, à comparer avec prudence',sm.map(x=>`<button class="li" data-open="${esc(x.id)}"><span>${esc(nice(x.name))}</span><span class="r num">${['N','C'].map(s=>cur(x,s)&&`<small>${ST[s]} ${eur(cur(x,s).p)}</small>`).filter(Boolean).join('')}</span></button>`).join('')):''}
  <details ${hs?'open':''}><summary>Historique et options <u>Voir</u></summary>${byDate(h).reverse().map(e=>[e,h.indexOf(e)]).map(([e,i])=>`<div class="h"><span>${ST[e.s]}<small>${esc(day(e.d))}</small></span><b class="num">${eur(e.p)}</b><span class="bar"><i style="width:${e.p/m*100}%"></i></span><select data-o="${i}" aria-label="Origine du prix">${OR[e.o]?'':'<option value="">Origine inconnue</option>'}${Object.keys(OR).map(k=>`<option value="${k}" ${k===e.o?'selected':''}>${OR[k]}</option>`).join('')}</select><button class="soft" data-v="${i}">${e.v?'Confirmer':'Mettre à vérifier'}</button></div>`).join('')}${po?`<p class="mute gap">Anciennes promos</p>${po}`:''}${p.old?.length?`<p class="mute gap">Ancien nom : ${p.old.map(esc).join(', ')}</p>`:''}${p.note?`<p class="mute gap">${esc(p.note)}</p>`:''}<button class="quiet wide" data-off="${k}">${p.off?'J\'en achète de nouveau':'Je n\'en achète plus'}</button></details>`}
-const typed=()=>{const x=num($('fp').value),z=num($('fq').value),[u,f]=UN[$('fu').value];return x&&{s:ss,p:Math.round(x*100)/100,q:z?Math.round(z*f*1e6)/1e6:null,u:z?u:null,d:$('fd').dataset.auto?today():$('fd').value||null,o:$('fo').value}};
+const fmt=()=>{const[u,f]=UN[$('fu').value],q=Math.round((num($('fq').value,6)||0)*f*1e6)/1e6;return q?{q,u}:{q:null,u:null}};
+const typed=()=>{const p=Math.round((num($('fp').value)||0)*100)/100;return p>0&&{s:ss,p,...fmt(),d:$('fd').dataset.auto?today():$('fd').value||null,o:$('fo').value}};
 function dups(){const n=$('nn').value.trim(),t=twin(n),l=t?[t]:alike(n);
  $('dup').innerHTML=l.length?`<small class="warn">${t?'Ce produit existe déjà. Ouvre-le pour ajouter ton prix.':'Déjà dans ta base ? Ouvre-le pour éviter un doublon.'}</small>`+l.map(p=>`<button type="button" class="li" data-open="${esc(p.id)}"><span>${esc(p.name)}</span></button>`).join(''):'';
  $('fs').disabled=!!t;$('fs').textContent=l.length&&!t?'Créer quand même':'Créer le produit'}
-const holes=()=>{const p=P.get(open),z=num($('fq').value);return p&&z&&!$('fp').value.trim()&&cur(p,ss)&&!cur(p,ss).q?list(p).filter(e=>e.s===ss&&!e.q).length:0};
+const holes=()=>{const p=P.get(open),{q}=fmt();return p&&q&&!$('fp').value.trim()&&cur(p,ss)&&!cur(p,ss).q?list(p).filter(e=>e.s===ss&&!e.q).length:0};
 // prix très loin du dernier connu : on demande de vérifier la virgule
 function odd(e){const p=P.get(open),o=p&&(ok(cur(p,ss))||ok(re(p,ot(ss)))||drv(p,ss));if(!o)return e.p>50?'Prix élevé : vérifie la virgule.':'';
  const u=per(e)&&per(o)&&e.u===o.u,x=u?per(e)/per(o):e.p/o.p;return x>3||x<1/3?`Prix inhabituel : ${eur(e.p)}, contre ${eur(o.p)} connu. Vérifie la virgule${u&&e.q!==o.q?' et le format':''}.`:''}
-function say(){if($('nn'))dups();const h=holes();if(open){$('fs').textContent=h?'Enregistrer le format':'Enregistrer ce prix';if(h){$('say').hidden=false;$('say').className='mute';$('say').textContent=`Ajouté ${h>1?'aux '+h+' prix':'au prix'} ${ST[ss]} sans format. Aucun prix ne change.`;return}}
+function say(){if($('fd').dataset.auto&&$('fd').value!==today())$('fd').max=$('fd').value=today();if($('nn'))dups();const h=holes();if(open){$('fs').textContent=h?'Enregistrer le format':'Enregistrer ce prix';if(h){$('say').hidden=false;$('say').className='mute';$('say').textContent=`Ajouté ${h>1?'aux '+h+' prix':'au prix'} ${ST[ss]} sans format. Aucun prix ne change.`;return}}
  const e=typed(),o=$('say'),p=P.get(open),z=e&&odd(e);if(z&&!$('fs').disabled){$('fs').textContent=`Oui, enregistrer ${eur(e.p)}`;o.hidden=false;o.className='warn';o.textContent=z;return}o.hidden=!e||!p;if(o.hidden)return;o.className='mute';
  if(e.d&&e.d>today()){o.textContent='Cette date est dans le futur.';return}
  if(put(list(p),e).r==='dup'){o.textContent='Ce prix est déjà enregistré pour ce jour.';return}
@@ -240,16 +241,18 @@ function say(){if($('nn'))dups();const h=holes();if(open){$('fs').textContent=h?
  if(a&&(a.q||0)===(e.q||0)&&Math.abs(a.p-e.p)>.004)m.push(e.p>a.p?`En hausse de ${eur(e.p-a.p)} (+${pct((e.p/a.p-1)*100)}) depuis ton dernier prix.`:`En baisse de ${eur(a.p-e.p)} depuis ton dernier prix.`);
  o.className=b&&diff(e,b)?(diff(e,b).d<-.004?'bad':'ok'):'mute';o.textContent=m.join('\n')}
 async function add(ev){ev.preventDefault();const e=typed();
- if(!e&&holes()){const id=open,z=num($('fq').value),[u,k]=UN[$('fu').value],q=Math.round(z*k*1e6)/1e6,s=ss,fx=l=>l.map(x=>x.s===s&&!x.q?{...x,q,u}:x);P.set(id,{...P.get(id),prices:fx(list(P.get(id)))});sheet(id,'',null,s);draw();if(await editProduct(id,d=>({prices:fx(d.prices||[])})))toast('Format enregistré.');return}
+ if($('fq').value.trim()&&!fmt().q){const d=$('fq').closest('details');if(d)d.open=true;$('say').hidden=false;$('say').className='warn';$('say').textContent='Format non compris. Tape un seul nombre, par exemple 500, ou laisse vide.';return $('fq').focus()}
+ if(!e&&holes()){const id=open,{q,u}=fmt(),s=ss,fx=l=>l.map(x=>x.s===s&&!x.q?{...x,q,u}:x);P.set(id,{...P.get(id),prices:fx(list(P.get(id)))});sheet(id,'',null,s);draw();if(await editProduct(id,d=>({prices:fx(d.prices||[])})))toast('Format enregistré.');return}
  if(!e){$('say').hidden=false;$('say').textContent='Tape un prix, par exemple 1,24.';return $('fp').focus()}
  if(e.d&&e.d>today()){$('say').hidden=false;$('say').textContent='Cette date est dans le futur.';return $('fd').focus()}
  if(!open){const n=$('nn').value.trim();if(!n)return $('nn').focus();if(twin(n))return dups();keep(e);const id=norm(n).replace(/[^a-z0-9]+/g,'-').slice(0,40)+'-'+Math.random().toString(36).slice(2,6);
-  const c=$('nc').value,doc={name:n,prices:[e],...(c?{cat:c}:{})};P.set(id,{...doc,id});$('q').value=q='';brouillon(null);const lb=deLibre||libreNom(n)?.[0],lx=lb&&L.get(lb);deLibre=null;sheet(id,'',null,ss);draw();if(await save('products/'+id,()=>db.doc('products/'+id).set(doc))){if(lx?.on){setStock(id,{left:'',qty:lx.qty,done:lx.done,extra:true});setLibre(lb,{...lx,on:false,done:false,qty:1})}toast('Produit enregistré.')}return}
+  const c=$('nc').value,doc={name:n,prices:[e],...(c?{cat:c}:{})};P.set(id,{...doc,id});$('q').value=q='';brouillon(null);const lb=deLibre||libreNom(n)?.[0],lx=lb&&L.get(lb),tape=Object.fromEntries(['fp','fo','fd','fq','fu','nn','nc'].map(i=>[i,$(i).value]));deLibre=null;sheet(id,'',null,ss);draw();if(await save('products/'+id,()=>db.doc('products/'+id).set(doc))){if(lx?.on){setStock(id,{left:'',qty:lx.qty,done:lx.done,extra:true});setLibre(lb,{...lx,on:false,done:false,qty:1})}toast('Produit enregistré.')}else if(open===id){const m=T.textContent;sheet(null,n,tape,e.s);deLibre=lb||null;noter();toast(m)}return}
  const id=open,p=P.get(id),up=ok(cur(p,ss)),a=put(list(p),e);if(a.r==='dup')return say();
- keep(e);const tape=$('fp').value;P.set(id,{...p,prices:a.l});$('fp').value='';brouillon(null);say();draw();const live=e.o!=='drive'&&up&&(e.d||'')>=(up.d||'');
- if(!await editProduct(id,d=>({prices:put(d.prices||[],e).l}))){if(open===id&&$('fp')){$('fp').value=tape;say()}return}
+ const live=e.o!=='drive'&&up&&(e.d||'')>=(up.d||''),vu=live&&p.vu?.[e.s]&&p.vu[e.s]!==e.p?p.vu[e.s]:null,oubli=v=>vu?{vu:{...v,[e.s]:null}}:{}; // le prix a changé : la prochaine hausse sera neuve
+ keep(e);const tape=$('fp').value;P.set(id,{...p,prices:a.l,...oubli(p.vu)});$('fp').value='';brouillon(null);say();draw();
+ if(!await editProduct(id,d=>({prices:put(d.prices||[],e).l,...oubli(d.vu)}))){if(open===id&&$('fp')){$('fp').value=tape;say()}return}
  a.r==='fill'?toast('Prix déjà connu : je l\'ai seulement complété.')
-  :toast(live&&e.p>up.p+.004&&(up.q||0)===(e.q||0)?`Enregistré. Attention, +${eur(e.p-up.p)}.`:'Prix enregistré.',()=>editProduct(id,d=>{const i=d.prices.findLastIndex(x=>eq(x,e));if(i<0)return{};d.prices.splice(i,1);return{prices:d.prices,annule:[...(d.annule||[]),stockage.cle(e)]}}))}
+  :toast(live&&e.p>up.p+.004&&(up.q||0)===(e.q||0)?`Enregistré. Attention, +${eur(e.p-up.p)}.`:'Prix enregistré.',()=>editProduct(id,d=>{const i=d.prices.findLastIndex(x=>eq(x,e));if(i<0)return{};d.prices.splice(i,1);return{prices:d.prices,annule:[...(d.annule||[]),stockage.cle(e)],...(vu?{vu:{...d.vu,[e.s]:vu}}:{})}}))}
 function keep(e){memo=e.o==='ticket'&&e.d?{d:e.d,t:Date.now()}:null}
 
 // --- clics ---
@@ -266,8 +269,8 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b
  else if(d.vu){const p=P.get(d.id),u=rise(p,d.vu),vu={...(p.vu||{}),[d.vu]:p.vu?.[d.vu]===u?.l.p?null:u?.l.p??null};P.set(d.id,{...p,vu});draw();editProduct(d.id,()=>({vu}))}
  else if(d.lk&&open)link(open,d.lk);
  else if(d.unlk)link(d.unlk,null);
- else if(d.ss){const v=Object.fromEntries(['fp','fo','fd','nn','nc'].filter(i=>$(i)).map(i=>[i,$(i).value]));sheet(open,'',v,d.ss)}
- else if(d.open)sheet(d.open,'',!open&&$('nn')&&$('sheet').open?Object.fromEntries(['fp','fo','fd',...($('fq').value?['fq','fu']:[])].map(i=>[i,$(i).value])):null,d.st||(!open&&$('sheet').open?ss:null));
+ else if(d.ss){const v=Object.fromEntries(['fp','fo','fd','nn','nc','en','ec','et',...(!open||$('fq').value!==$('fq').defaultValue?['fq','fu']:[])].filter(i=>$(i)).map(i=>[i,$(i).value]));sheet(open,'',v,d.ss);noter()}
+ else if(d.open){sheet(d.open,'',!open&&$('nn')&&$('sheet').open?Object.fromEntries(['fp','fo','fd',...($('fq').value?['fq','fu']:[])].map(i=>[i,$(i).value])):null,d.st||(!open&&$('sheet').open?ss:null));noter()}
  else if('new'in d)sheet(null,q.trim());
  else if('more'in d){more=!more;draw()}
  else if(d.go)go(d.go);
@@ -284,7 +287,8 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b
  else if(d.arch){const id=d.arch,set=v=>{R.set(id,{...R.get(id),arch:v});draw();save('promos/'+id,()=>db.doc('promos/'+id).update({arch:v}))},was=R.get(id).arch||null;set(was?null:today());toast(was?'Promo remise en cours.':'Promo archivée, rien n\'est effacé.',()=>set(was))}
 });
 document.addEventListener('change',ev=>{const k=ev.target.dataset?.o,id=open;if(k===undefined||!id)return;const e=list(P.get(id))[+k],o=ev.target.value;if(!e||!o)return;
- const f=l=>{const j=at(l,e,+k);return l.map((x,i)=>i===j?{...x,o}:x)},dr=(e.o==='drive')!==(o==='drive');P.set(id,{...P.get(id),prices:f(list(P.get(id)))});draw();editProduct(id,x=>({prices:f(x.prices),...(dr?{annule:[...(x.annule||[]),stockage.cle(e)]}:{})}))});
+ const f=l=>{const j=at(l,e,+k);return l.map((x,i)=>i===j?{...x,o}:x)},dr=(e.o==='drive')!==(o==='drive');if(dr&&put(list(P.get(id)).filter(x=>x!==e),{...e,o}).r!=='new'){draw();return toast('Ce prix existe déjà avec cette origine. Rien n\'est changé.')}
+ P.set(id,{...P.get(id),prices:f(list(P.get(id)))});draw();editProduct(id,x=>({prices:f(x.prices),...(dr?{annule:[...(x.annule||[]),stockage.cle(e)]}:{})}))});
 document.addEventListener('change',e=>{const i=e.target.dataset?.ld;if(i)setLibre(i,{...L.get(i),done:e.target.checked});if('imp'in(e.target.dataset||{}))importer(e.target)});
 document.addEventListener('change',e=>{const id=e.target.dataset?.done;if(id)setStock(id,{...st(id),done:e.target.checked})});
 $('q').oninput=()=>{q=$('q').value;draw()};

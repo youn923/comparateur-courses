@@ -4,7 +4,7 @@ Application de courses pour comparer Netto et Carrefour, utilisée sur un seul t
 
 ## Façon de travailler
 - Réponds en français, simplement et brièvement. Attends l'accord de l'utilisateur avant toute modification importante.
-- Avant de publier : `npm install && npx playwright install chromium`, puis `npm test`. Ajoute un test pour chaque nouvelle règle.
+- Avant de publier : `npm install && npx playwright install chromium webkit`, puis `npm test`, et la même chose avec `MOTEUR=webkit`, le plus proche de Safari. Ajoute un test pour chaque nouvelle règle.
 
 ## Interdits
 - **Ce dépôt est public.** Jamais de vrais prix, sauvegardes, adresses, codes d'accès ou mots de passe, ni dans le code, ni dans les tests, ni dans les messages de commit. Les tests utilisent `tests/faux-prix.json`.
