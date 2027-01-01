@@ -5,7 +5,7 @@ const ST={N:'Netto',C:'Carrefour'},ot=s=>s==='N'?'C':'N';
 const UN={g:['kg',.001],kg:['kg',1],ml:['L',.001],L:['L',1],pièce:['pièce',1],m:['m',1]};
 const eur=x=>x.toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2})+'\u00a0€';
 // prix d'étiquette : euros en grand, centimes en petit
-const px=(x,c='')=>`<b class="px ${c}">${eur(x).replace(/,.*/,'<i>$&</i>')}</b>`;
+const px=(x,c='')=>`<b class="px ${c}${x<1000?'':' gd'}">${eur(x).replace(/,.*/,'<i>$&</i>')}</b>`;
 const num=(t,n=4)=>{const c=String(t).trim().replace(/\s*€$/,'').replace(/^(\d)\s(?=\d{3}(?!\d))/,'$1').replace(',','.');if(!RegExp(`^(\\d{1,${n}}(\\.\\d{0,${n}})?|\\.\\d{1,${n}})$`).test(c))return null;const x=parseFloat(c);return x>0?x:null};
 const today=(n=0)=>{const d=new Date;d.setDate(d.getDate()+n);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const day=d=>d?String(d).split('-').reverse().join('/'):'date inconnue';
@@ -89,7 +89,7 @@ const qty=p=>Number(st(p.id).qty)||Number(p.habit)||1;
 const vs=p=>{const w=win(p),N=re(p,'N'),C=re(p,'C'),d=diff(ok(N),ok(C)),u=rise(p,store),o=[];
  if(w)o.push(`<small class="ok">${eur(w.d)}${w.t} de moins à ${ST[w.s]}</small>`);else if(d)o.push('<small>Même prix</small>');else if(ok(N)&&ok(C))o.push('<small>Format manquant, pas comparable</small>');
  for(const s of['N','C']){const f=ref(p,s),v=drv(p,s);if(f?.m)o.push(`<small>Équivalent à ${ST[s]} : ${esc(nice(f.p.name))}</small>`);if(f?.e.v)o.push(`<small class="warn">À vérifier à ${ST[s]}</small>`);if(!f&&v)o.push(`<small>Au Drive ${ST[s]} : ${eur(v.p)}</small>`)}
- if(u)o.push(`<small class="warn">${w&&w.s!==store?'Hausse à '+ST[store]:'Hausse'}, avant ${eur(u.o.p)}</small>`);if(p.off)o.push('<small>Tu n\'en achètes plus</small>');return o.join('')};
+ if(u)o.push(`<small class="warn">${w&&w.s!==store?'↑ Hausse à '+ST[store]:'↑ Hausse'}, avant ${eur(u.o.p)}</small>`);if(p.off)o.push('<small>Tu n\'en achètes plus</small>');return o.join('')};
 const cote=(p,s,w)=>{const e=re(p,s);return `<span class="pr ${w?.s===s?'win':''}" data-mag="${s}"><span class="vh">${ST[s]} : </span>${e?px(e.p)+(w?.t?`<small>${perT(e)}</small>`:''):'<small>Pas de prix</small>'}</span>`};
 const row=p=>{const w=win(p);return `<button class="li cp" data-open="${esc(p.id)}"><span>${esc(nice(p.name))}</span>${cote(p,'N',w)}${cote(p,'C',w)}<span class="nt">${vs(p)}</span></button>`};
 const deux=(h,b)=>`<div class="card"><div class="cp cols"><h2>${h}</h2>${['N','C'].map(s=>`<span class="pt ${s===store?'ici':''}" data-mag="${s}" aria-hidden="true">${ST[s]}</span>`).join('')}</div><div>${b}</div></div>`;
@@ -121,7 +121,7 @@ function rayon(){
  if(!P.size&&!q.trim())return stockage.abime?'':box('',`<p class="big">Bienvenue</p><p class="mute gap">Importe ton fichier de prix pour retrouver tous tes produits, ou cherche un produit en haut pour créer le premier.</p><label class="pick pr">Importer mes prix<input type="file" data-imp accept=".json,application/json" aria-label="Importer mes prix"></label><p class="gap"></p>`);
  const r=found();
  if(q.trim())return (r.length?deux('Résultats',r.map(row).join('')):'<p class="mute">Aucun produit à ce nom.</p>')+`<button class="${r.length?'soft':'prim'} wide" data-new>Créer « ${esc(q.trim())} »</button>`;
-  const top=(guide?box('Ajouter un prix','<p class="gap">Écris le nom du produit en haut, ou touche-le dans la liste.</p>'):rappel())+`<div class="two"><button class="soft" data-go="hausses"><b>${rises().filter(x=>!x.seen).length}</b>Hausses</button><button class="soft" data-go="completer"><b>${all().filter(p=>!p.off&&(noFmt(p)||unsure(p))).length}</b>À compléter</button></div>`;
+  const top=(guide?box('Ajouter un prix','<p class="gap">Écris le nom du produit en haut, ou touche-le dans la liste.</p>'):rappel())+box('À regarder',`<div class="two"><button class="soft" data-go="hausses"><b>${rises().filter(x=>!x.seen).length}</b>Hausses</button><button class="soft" data-go="completer"><b>${all().filter(p=>!p.off&&(noFmt(p)||unsure(p))).length}</b>À compléter</button></div>`);
  if(cat)return top+deux(esc(cat),r.filter(inCat).map(row).join('')||'<p class="mute">Aucun produit.</p>');
  const k=p=>rise(p,store)?0:1,hab=r.filter(p=>p.habit&&!p.off).sort((a,b)=>k(a)-k(b)),rest=r.filter(p=>!hab.includes(p));
  return top+deux('Tes habituels',hab.map(row).join(''))+(more?deux('Les autres',rest.map(row).join('')):'')+moreBtn(rest.length)
@@ -130,7 +130,7 @@ function rayon(){
 // tes articles, magasin par magasin : « + » met dans la liste, « ✓ » retire. Ce dont tu n'as pas besoin, tu n'y touches pas.
 const vendu=(p,s)=>cur(p,s)||drv(p,s),ici=p=>vendu(p,store)||!vendu(p,ot(store));
 const choix=(p,s=store)=>{const i=inList(p.id),n=esc(nice(p.name)),e=cur(p,s),v=drv(p,s);return `<div class="tuile ${i?'mis':''}" data-mag="${s}"><button class="n" data-open="${esc(p.id)}" data-st="${s}"><span>${n}</span><span>${e?.v?'<small class="warn">Prix à vérifier</small>':''}${per(e)?`<small>${perT(e)}</small>`:''}${!i&&mate(p)&&inList(p.lien)?'<small class="warn">Son équivalent est déjà dans ta liste</small>':''}</span></button><div class="regl">${e?px(e.p):`<small>${v?'Au Drive : '+eur(v.p):'Pas de prix'}</small>`}<button class="plus" data-list="${esc(p.id)}" aria-label="${i?'Retirer de ma liste':'Ajouter à ma liste'} : ${n}, ${ST[s]}">${i?'✓':'+'}</button></div></div>`};
-const rayonnage=(h,l)=>`<h2 class="ray">${h}</h2>`+(l?`<div class="tuiles">${l}</div>`:'<p class="mute gap">Aucun article.</p>');
+const rayonnage=(h,l)=>`<div class="card"><h2 class="ray">${h}</h2><div class="tuiles">${l||'<p class="mute gap">Aucun article.</p>'}</div></div>`;
 const parMagasin=r=>{const a=r.filter(ici),b=r.filter(p=>!ici(p)),O=ot(store);return (a.length?rayonnage('À '+ST[store],a.map(p=>choix(p)).join('')):`<p class="mute gap">Aucun article à ce nom à ${ST[store]}.</p>`)+(b.length?rayonnage('Seulement à '+ST[O],b.map(p=>choix(p,O)).join('')):'')};
 function articles(){
  const r=found().filter(p=>!p.off),m=r.filter(ici),li=a=>a.map(p=>choix(p)).join(''),h=`À ${ST[store]} : appuie sur + pour l'ajouter`;
@@ -159,7 +159,7 @@ function liste(){
  const cmp=r.map(p=>{const N=E(p,'N'),C=E(p,'C'),d=diff(N,C),o=ok(cur(p,store))||ok(cur(p,ot(store)))||N,c=e=>(d.t===''?e.p:per(e)*o.q)*qty(p);return{p,N,C,d,cN:d&&c(N),cC:d&&c(C)}});
  const both=cmp.filter(x=>x.d),bn=both.reduce((t,x)=>t+x.cN,0),bc=both.reduce((t,x)=>t+x.cC,0),same=both.every(x=>x.d.t==='');
  const cart=r.filter(p=>st(p.id).done),O=ot(store),ail=p=>!ref(p,store)&&!drv(p,store)&&!!ref(p,O),loin=r.filter(ail),todo=r.filter(p=>!st(p.id).done&&!ail(p)),tl=loin.filter(p=>!st(p.id).done),m=r.filter(p=>!E(p,store)&&!ail(p)).length+li.length;
- const it=p=>{const s=st(p.id),l=ail(p),f=ref(p,l?O:store),e=f?.e,k=esc(p.id),n=qty(p);return `<div class="li item ${s.done?'done':''}"><div><label class="ck"><input type="checkbox" id="c-${k}" data-done="${k}" ${s.done?'checked':''}><span><span class="t">${esc(nice((f||{p}).p.name))}</span>${f?.m?`<small>À la place de : ${esc(nice(p.name))}</small>`:''}<small ${l?`class="ou" data-mag="${O}"`:''}>${l?'À '+ST[O]+' : ':''}${e?(e.v?'À vérifier : ':'')+eur(e.p*n)+(n>1?`, soit ${eur(e.p)} l'unité`:''):'Pas de prix à '+ST[store]}</small></span></label>${l?`<div class="act"><button class="quiet" data-list="${k}">Retirer</button></div>`:''}</div><div class="step"><button data-q="-1" data-id="${k}" aria-label="Moins">−</button><b>${n}</b><button data-q="1" data-id="${k}" aria-label="Plus">+</button></div></div>`};
+ const it=p=>{const s=st(p.id),l=ail(p),f=ref(p,l?O:store),e=f?.e,k=esc(p.id),n=qty(p);return `<div class="li item ${s.done?'done':''}"><div><label class="ck"><input type="checkbox" id="c-${k}" data-done="${k}" ${s.done?'checked':''}><span><span class="t">${esc(nice((f||{p}).p.name))}</span>${f?.m?`<small>À la place de : ${esc(nice(p.name))}</small>`:''}<small ${l?`class="ou" data-mag="${O}"`:''}>${l?'À '+ST[O]+' : ':''}${e?(e.v?'À vérifier : ':'')+eur(e.p*n)+(n>1?`, soit ${eur(e.p)} l'unité`:''):'Pas de prix à '+ST[store]}</small></span></label><div class="act"><button class="quiet" data-list="${k}" aria-label="Retirer de ma liste : ${esc(nice(p.name))}">Retirer</button></div></div><div class="step"><button data-q="-1" data-id="${k}" aria-label="Moins">−</button><b>${n}</b><button data-q="1" data-id="${k}" aria-label="Plus">+</button></div></div>`};
  const AIS=['Salé','Sucré et boissons','Sauces et condiments','Maison et hygiène'],rk=c=>c==='Surgelé'?99:c==='Frais'?98:AIS.includes(c)?AIS.indexOf(c):50,cs=[...new Set(todo.map(p=>p.cat||'Non classé'))].sort((a,b)=>rk(a)-rk(b));
  const lo=bn<=bc?'N':'C';
  const pr=[...R.values()].filter(x=>!x.arch).flatMap(x=>r.filter(p=>p.id===x.pid||p.lien&&mate(p)&&p.lien===x.pid).slice(0,1).map(p=>{const n=qty(p),k=x.k==='deux'?n-n%2:x.k==='lot'?n-n%x.n:n;return{x,k,e:(x.a-pu(x))*k}}));
@@ -187,7 +187,7 @@ function promoList(only,arch=false){const a=[...R].map(([id,r])=>({id,...r})).fi
 
 const SUB={hausses:'Hausses',completer:'À compléter',reglages:'Réglages'};
 function draw(){
- if(!ready)return;$('load').hidden=true;const mag=['rayon','articles','liste'].includes(tab)?store:'';document.documentElement.dataset.mag=mag;document.documentElement.dataset.tab=tab;document.querySelector('meta[name=theme-color]').content={N:'#c3cad3',C:'#1f2328'}[mag]||'#3a4149';$('abime').hidden=!stockage.abime;
+ if(!ready)return;$('load').hidden=true;const mag=['rayon','articles','liste'].includes(tab)?store:'';document.documentElement.dataset.mag=mag;document.documentElement.dataset.tab=tab;$('abime').hidden=!stockage.abime;
  document.querySelectorAll('#ecrans button').forEach(b=>b.dataset.v===(SUB[tab]?'rayon':tab)?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
  $('vite').hidden=tab==='liste';
  document.querySelectorAll('#store button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===store));
@@ -326,11 +326,12 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&store==='
 document.addEventListener('change',e=>{const i=e.target.dataset?.ld;if(i)setLibre(i,{...L.get(i),done:e.target.checked});if('imp'in(e.target.dataset||{}))importer(e.target)});
 document.addEventListener('change',e=>{const id=e.target.dataset?.done;if(id)setStock(id,{...st(id),done:e.target.checked})});
 $('q').oninput=()=>{q=$('q').value;draw()};
-$('sheet').addEventListener('close',()=>{open=null;deLibre=null;brouillon(null)});
+// une fiche rouverte aussitôt garde son produit
+$('sheet').addEventListener('close',()=>{if($('sheet').open)return;open=null;deLibre=null;brouillon(null)});
 $('sheet').addEventListener('input',()=>noter());$('sheet').addEventListener('change',()=>noter());
 for(const i of['sheet','pd','fin'])$(i).addEventListener('click',e=>{if(e.target===$(i)){const b=$(i).getBoundingClientRect();if(e.clientY<b.top||e.clientX<b.left||e.clientX>b.right||e.clientY>b.bottom)$(i).close()}});
 // les titres de colonnes restent collés sous l'en-tête
-function haut(){const c=tab==='liste'&&document.querySelector('.cart');document.documentElement.style.setProperty('--bh',(c?c.offsetHeight+28:94)+'px');document.documentElement.style.setProperty('--th',document.querySelector('header').offsetHeight+'px')}
+function haut(){const c=tab==='liste'&&document.querySelector('.cart');document.documentElement.style.setProperty('--bh',(c?c.offsetHeight:94)+'px');document.documentElement.style.setProperty('--th',document.querySelector('header').offsetHeight+'px')}
 addEventListener('resize',haut);document.fonts?.ready.then(haut);
 // les boutons du bas s'effacent quand on descend, et reviennent dès qu'on remonte ou qu'on arrive en bas
 let y0=0;const efface=v=>document.documentElement.classList.toggle('bas',v);
